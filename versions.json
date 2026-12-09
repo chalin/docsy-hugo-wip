@@ -1,22 +1,4 @@
 {
-  "0.160.1": {
-    "darwin-universal": {
-      "asset": "hugo_0.160.1_darwin-universal.pkg",
-      "sha256": "e2a1cc1859e7ca72c59af1ed1ab42f8e4fc153a3076ad36e76ffa726682c8fe8"
-    },
-    "linux-x64": {
-      "asset": "hugo_0.160.1_linux-amd64.tar.gz",
-      "sha256": "2f72fefa6ce944907f74c36c35abcaa306cdd22e64647a9ee5b328fc0bfb67be"
-    },
-    "linux-arm64": {
-      "asset": "hugo_0.160.1_linux-arm64.tar.gz",
-      "sha256": "2fa48cf16869c6de4e8e83eb21dbf1af4e10be8e220aa327c6e9db8906a1283a"
-    },
-    "win32-x64": {
-      "asset": "hugo_0.160.1_windows-amd64.zip",
-      "sha256": "e73d65ab5d6576a69d51bed4a0dcc90bc2ac5875014cc1263d97a57ed88b81ad"
-    }
-  },
   "0.166.0": {
     "darwin-universal": {
       "asset": "hugo_0.166.0_darwin-universal.pkg",
@@ -33,6 +15,24 @@
     "win32-x64": {
       "asset": "hugo_0.166.0_windows-amd64.zip",
       "sha256": "e572364734bd5ead5f8c38d4ac99ea30d3deface89d0a47528aabcdec6800725"
+    }
+  },
+  "0.160.1": {
+    "darwin-universal": {
+      "asset": "hugo_0.160.1_darwin-universal.pkg",
+      "sha256": "e2a1cc1859e7ca72c59af1ed1ab42f8e4fc153a3076ad36e76ffa726682c8fe8"
+    },
+    "linux-x64": {
+      "asset": "hugo_0.160.1_linux-amd64.tar.gz",
+      "sha256": "2f72fefa6ce944907f74c36c35abcaa306cdd22e64647a9ee5b328fc0bfb67be"
+    },
+    "linux-arm64": {
+      "asset": "hugo_0.160.1_linux-arm64.tar.gz",
+      "sha256": "2fa48cf16869c6de4e8e83eb21dbf1af4e10be8e220aa327c6e9db8906a1283a"
+    },
+    "win32-x64": {
+      "asset": "hugo_0.160.1_windows-amd64.zip",
+      "sha256": "e73d65ab5d6576a69d51bed4a0dcc90bc2ac5875014cc1263d97a57ed88b81ad"
     }
   }
 }

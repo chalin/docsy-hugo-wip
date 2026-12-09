@@ -74,8 +74,9 @@ This repo holds the launcher (`bin/hugo.mjs`), the list of the Hugo versions to
 publish (`versions.json`), and the scripts that fetch a version's release assets
 and pack the set from them (`scripts/`). Hugo's binaries are never committed.
 
-`versions.json` names the release assets of each version, with their SHA-256. An
-asset that does not match is neither kept nor packed.
+`versions.json` names the release assets of each version, with their SHA-256,
+the newest version first. An asset that does not match is neither kept nor
+packed.
 
 ```sh
 node scripts/fetch.ts VERSION build/assets
@@ -85,8 +86,8 @@ npm test
 _`VERSION`_ is a Hugo version of the list. The first command downloads its four
 release assets, about 100 MB. The checks then pack the set from them, install it
 in a scratch consumer from the tarballs, and run it. They pack on macOS only,
-read nothing from the network, and publish nothing. They check the last version
-of the list, unless `HUGO_VERSION` names another.
+read nothing from the network, and publish nothing. They check the newest
+version of the list, unless `HUGO_VERSION` names another.
 
 [Docsy]: https://www.docsy.dev
 [Hugo]: https://gohugo.io

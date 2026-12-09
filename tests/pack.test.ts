@@ -70,6 +70,15 @@ test('versions list names four release assets per version, each with a SHA-256',
   }
 });
 
+test('versions list has its newest version first', () => {
+  const versions = Object.keys(list);
+  // By number: as text, 0.99.0 would come before 0.166.0.
+  const newestFirst = versions.toSorted((a, b) =>
+    b.localeCompare(a, 'en', { numeric: true }),
+  );
+  assert.deepEqual(versions, newestFirst, 'versions are listed newest first');
+});
+
 test('pack refuses an asset with one byte changed, and packs nothing', () => {
   const changed = path.join(build, 'assets-changed');
   const output = path.join(build, 'dist-changed');

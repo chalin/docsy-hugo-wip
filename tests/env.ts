@@ -19,8 +19,7 @@ export const targets = [
   'win32-x64',
 ];
 
-/** The version of the set under test: the list's last one, unless named. */
-export const version: string =
-  process.env.HUGO_VERSION || Object.keys(list).at(-1)!;
+/** The version under test: the list's first, the newest, unless named. */
+export const version: string = process.env.HUGO_VERSION || Object.keys(list)[0];
 /** The Hugo inside: a rehearsal's version carries a suffix. */
 export const hugo = version.replace(/-rehearsal\.\d+$/, '');
