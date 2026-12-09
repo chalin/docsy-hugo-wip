@@ -1,45 +1,71 @@
-// The prototype's checks: pack the set from the Hugo that hvm has cached on
-// this Mac, install it in a scratch consumer from the tarballs, and run it.
-// Nothing is published and nothing is downloaded.
+// The set's checks: install the five tarballs in a scratch consumer, with
+// scripts ignored, and run Hugo through the launcher.
+//
+// The set is HUGO_SET, a folder of tarballs, when that is given: as on the
+// platforms that cannot pack. Otherwise it is packed here, from the assets in
+// build/assets. Nothing is published, and nothing is read from the network.
 
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import {
-  constants,
   copyFileSync,
   cpSync,
   existsSync,
   mkdirSync,
-  readFileSync,
   readdirSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { homedir } from 'node:os';
 import path from 'node:path';
 import { before, test } from 'node:test';
 
-const version = '0.166.0';
-const targets = ['darwin-universal', 'linux-x64', 'linux-arm64', 'win32-x64'];
-const host = 'darwin-universal';
+import {
+  assets,
+  build,
+  hugo,
+  readJson,
+  root,
+  targets,
+  version,
+} from './env.ts';
 
-const root = path.resolve(import.meta.dirname, '..');
-const dist = path.join(root, 'build/dist');
-const inputs = path.join(root, 'build/inputs');
-const consumer = path.join(root, 'build/consumer');
-const consumerNoOptional = path.join(root, 'build/consumer-no-optional');
-const standIns = path.join(root, 'build/stand-ins');
-const cachedHugo = path.join(
-  homedir(),
-  `Library/Caches/hvm/v${version}/standard/hugo`,
+const windows = process.platform === 'win32';
+// As the launcher names it.
+const host =
+  process.platform === 'darwin'
+    ? 'darwin-universal'
+    : `${process.platform}-${process.arch}`;
+const binary = windows ? 'hugo.exe' : 'hugo';
+
+const dist = process.env.HUGO_SET
+  ? path.resolve(process.env.HUGO_SET)
+  : path.join(build, 'dist');
+const consumer = path.join(build, 'consumer');
+const consumerNoOptional = path.join(build, 'consumer-no-optional');
+const standIns = path.join(build, 'stand-ins');
+/** Hugo itself, as npm installed it: what the launcher runs. */
+const installedHugo = path.join(
+  consumer,
+  `node_modules/@docsy/hugo-${host}/bin`,
+  binary,
 );
 
 const tarball = (name: string) =>
   path.join(dist, `docsy-${name}-${version}.tgz`);
 const lockPath = (dir: string) => path.join(dir, 'package-lock.json');
-const readJson = (file: string) => JSON.parse(readFileSync(file, 'utf8'));
-const hugoBin = (dir: string) => path.join(dir, 'node_modules/.bin/hugo');
+// On Windows, npm's link to a bin is a .cmd file, which runs through a shell.
+const hugoBin = (dir: string) =>
+  path.join(dir, 'node_modules/.bin', windows ? 'hugo.cmd' : 'hugo');
+const run = (file: string, args: string[], env = process.env) =>
+  spawnSync(file, args, {
+    encoding: 'utf8',
+    env,
+    shell: file.endsWith('.cmd'),
+  });
+/** Runs a launcher that no npm install linked. */
+const launch = (launcher: string, ...args: string[]) =>
+  run(process.execPath, [launcher, ...args]);
 
 // Every call names --ignore-scripts, as a consumer under Docsy's settings would.
 const npm = (cwd: string, ...args: string[]) =>
@@ -49,38 +75,21 @@ const npm = (cwd: string, ...args: string[]) =>
     {
       cwd,
       stdio: ['ignore', 'ignore', 'inherit'],
+      shell: windows,
     },
   );
 
+// On Windows, the system's own tar: one earlier on PATH (Git's) reads a drive
+// letter as a host.
+const tar = windows
+  ? path.join(process.env.SystemRoot!, 'System32/tar.exe')
+  : 'tar';
 const packedManifest = (name: string) =>
   JSON.parse(
-    execFileSync('tar', ['-xzOf', tarball(name), 'package/package.json'], {
+    execFileSync(tar, ['-xzOf', tarball(name), 'package/package.json'], {
       encoding: 'utf8',
     }),
   );
-
-function writeInputs() {
-  rmSync(inputs, { recursive: true, force: true });
-  for (const target of targets) {
-    mkdirSync(path.join(inputs, target), { recursive: true });
-  }
-  copyFileSync(
-    cachedHugo,
-    path.join(inputs, host, 'hugo'),
-    constants.COPYFILE_FICLONE,
-  );
-  // Stand-ins: downloading the other platforms' releases waits for a go.
-  for (const file of [
-    'linux-x64/hugo',
-    'linux-arm64/hugo',
-    'win32-x64/hugo.exe',
-  ]) {
-    writeFileSync(path.join(inputs, file), 'A stand-in, for the prototype.\n');
-  }
-  // A stand-in as well: Hugo's license file comes with its release archives.
-  // Hugo is under Apache-2.0, as this repo is.
-  copyFileSync(path.join(root, 'LICENSE'), path.join(inputs, 'LICENSE'));
-}
 
 function writeConsumer(dir: string) {
   rmSync(dir, { recursive: true, force: true });
@@ -125,7 +134,7 @@ function writeStandIn(
     path.join(platform, 'package.json'),
     JSON.stringify({ name: `@docsy/hugo-${host}`, version: platformVersion }),
   );
-  writeFileSync(path.join(platform, 'bin/hugo'), script, { mode: 0o755 });
+  writeFileSync(path.join(platform, 'bin', binary), script, { mode: 0o755 });
   if (!listed) {
     const file = path.join(modules, '@docsy/hugo/package.json');
     const manifest = readJson(file);
@@ -140,15 +149,15 @@ function writeStandIn(
 }
 
 before(() => {
-  assert.equal(process.platform, 'darwin', 'host is macOS');
-  assert.ok(existsSync(cachedHugo), `hvm has Hugo ${version} cached`);
+  assert.ok(targets.includes(host), `${host} is a platform of the set`);
 
-  writeInputs();
-  rmSync(dist, { recursive: true, force: true });
-  execFileSync(process.execPath, ['scripts/pack.ts', version, inputs, dist], {
-    cwd: root,
-    stdio: ['ignore', 'ignore', 'inherit'],
-  });
+  if (!process.env.HUGO_SET) {
+    rmSync(dist, { recursive: true, force: true });
+    execFileSync(process.execPath, ['scripts/pack.ts', version, assets, dist], {
+      cwd: root,
+      stdio: ['ignore', 'ignore', 'inherit'],
+    });
+  }
 
   writeConsumer(consumer);
   npm(consumer, 'install', '--package-lock-only');
@@ -159,13 +168,13 @@ before(() => {
   npm(consumerNoOptional, 'ci', '--omit=optional');
 });
 
-test('pack writes one tarball per package', () => {
+test('set holds one tarball per package', () => {
   assert.deepEqual(
     readdirSync(dist).sort(),
     ['hugo', ...targets.map((target) => `hugo-${target}`)]
       .map((name) => path.basename(tarball(name)))
       .sort(),
-    'output folder holds the five tarballs',
+    'set folder holds the five tarballs',
   );
 });
 
@@ -229,32 +238,33 @@ test('npm ci installs the host platform package and no other', () => {
 });
 
 test('hugo bin prints the packaged Hugo version', () => {
-  const run = spawnSync(hugoBin(consumer), ['version'], { encoding: 'utf8' });
-  assert.equal(run.status, 0, 'hugo version exits with 0');
+  const launched = run(hugoBin(consumer), ['version']);
+  assert.equal(launched.status, 0, 'hugo version exits with 0');
   assert.match(
-    run.stdout,
-    new RegExp(`^hugo v${version.replaceAll('.', '\\.')}-`),
-    `output names v${version}`,
+    launched.stdout,
+    new RegExp(`^hugo v${hugo.replaceAll('.', '\\.')}-`),
+    `output names v${hugo}`,
   );
 });
 
 test('hugo bin passes on the status and the message of a failing Hugo', () => {
   const args = ['no-such-command'];
-  const direct = spawnSync(cachedHugo, args, { encoding: 'utf8' });
-  const launched = spawnSync(hugoBin(consumer), args, { encoding: 'utf8' });
-  assert.notEqual(direct.status, 0, 'Hugo rejects an unknown command');
+  const direct = run(installedHugo, args);
+  const launched = run(hugoBin(consumer), args);
+  assert.ok(direct.status, 'Hugo rejects an unknown command');
   assert.equal(launched.status, direct.status, "status is Hugo's");
   // The status alone would not tell Hugo's failure from the launcher's own.
   assert.equal(launched.stderr, direct.stderr, "message is Hugo's");
 });
 
 test('hugo bin names the missing package when optional ones are omitted', () => {
-  const run = spawnSync(hugoBin(consumerNoOptional), ['version'], {
-    encoding: 'utf8',
-  });
-  assert.equal(run.status, 1, 'hugo exits with 1');
-  assert.ok(run.stderr.includes(`@docsy/hugo-${host} `), 'package is named');
-  assert.match(run.stderr, /--omit=optional/, 'likely cause is named');
+  const launched = run(hugoBin(consumerNoOptional), ['version']);
+  assert.equal(launched.status, 1, 'hugo exits with 1');
+  assert.ok(
+    launched.stderr.includes(`@docsy/hugo-${host} `),
+    'package is named',
+  );
+  assert.match(launched.stderr, /--omit=optional/, 'likely cause is named');
 });
 
 // Node looks further than the install: beside an alias whose own platform
@@ -267,19 +277,21 @@ test('hugo bin refuses a platform package at another version', () => {
     '#!/bin/sh\necho A stand-in ran.\n',
   );
   const runs = {
-    'beside the launcher': spawnSync(launcher, ['version'], {
-      encoding: 'utf8',
-    }),
-    'through NODE_PATH': spawnSync(hugoBin(consumerNoOptional), ['version'], {
-      encoding: 'utf8',
-      env: { ...process.env, NODE_PATH: modules },
+    'beside the launcher': launch(launcher, 'version'),
+    'through NODE_PATH': run(hugoBin(consumerNoOptional), ['version'], {
+      ...process.env,
+      NODE_PATH: modules,
     }),
   };
-  for (const [where, run] of Object.entries(runs)) {
-    assert.equal(run.stdout, '', `stand-in found ${where} does not run`);
-    assert.equal(run.status, 1, `hugo exits with 1, package found ${where}`);
+  for (const [where, launched] of Object.entries(runs)) {
+    assert.equal(launched.stdout, '', `stand-in found ${where} does not run`);
+    assert.equal(
+      launched.status,
+      1,
+      `hugo exits with 1, package found ${where}`,
+    );
     assert.ok(
-      run.stderr.includes(other) && run.stderr.includes(version),
+      launched.stderr.includes(other) && launched.stderr.includes(version),
       `both versions are named, package found ${where}`,
     );
   }
@@ -303,10 +315,14 @@ test('hugo bin takes the binary from the folder of the manifest it checked', () 
     JSON.stringify({ name: `@docsy/hugo-${host}`, version }),
   );
 
-  const run = spawnSync(launcher, ['version'], { encoding: 'utf8' });
-  assert.equal(run.stdout, '', "farther package's stand-in does not run");
-  assert.equal(run.status, 1, 'hugo exits with 1');
-  assert.match(run.stderr, /without its binary/, 'nearer package is named');
+  const launched = launch(launcher, 'version');
+  assert.equal(launched.stdout, '', "farther package's stand-in does not run");
+  assert.equal(launched.status, 1, 'hugo exits with 1');
+  assert.match(
+    launched.stderr,
+    /without its binary/,
+    'nearer package is named',
+  );
 });
 
 test('hugo bin refuses a platform that it does not list', () => {
@@ -316,22 +332,31 @@ test('hugo bin refuses a platform that it does not list', () => {
     '#!/bin/sh\necho A stand-in ran.\n',
     false,
   );
-  const run = spawnSync(launcher, ['version'], { encoding: 'utf8' });
-  assert.equal(run.stdout, '', 'stand-in beside the launcher does not run');
-  assert.equal(run.status, 1, 'hugo exits with 1');
-  assert.match(run.stderr, /lists no package/, 'platform is named unlisted');
+  const launched = launch(launcher, 'version');
+  assert.equal(
+    launched.stdout,
+    '',
+    'stand-in beside the launcher does not run',
+  );
+  assert.equal(launched.status, 1, 'hugo exits with 1');
+  assert.match(
+    launched.stderr,
+    /lists no package/,
+    'platform is named unlisted',
+  );
 });
 
 test(
   'hugo bin passes a termination signal on to Hugo',
-  { timeout: 20_000 },
+  // Windows has no signals for the launcher to pass on.
+  { timeout: 20_000, skip: windows },
   async (t) => {
     const { launcher } = writeStandIn(
       'serving',
       version,
       '#!/bin/sh\necho $$\nexec sleep 15\n',
     );
-    const launched = spawn(launcher, ['server'], {
+    const launched = spawn(process.execPath, [launcher, 'server'], {
       stdio: ['ignore', 'pipe', 'inherit'],
     });
     let standIn = 0;

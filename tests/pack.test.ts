@@ -3,17 +3,55 @@
 // build/assets, and never the network.
 
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import {
+  constants,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
-import { test } from 'node:test';
+import { before, test } from 'node:test';
 
-const targets = ['darwin-universal', 'linux-x64', 'linux-arm64', 'win32-x64'];
+import { assets, build, hugo, list, root, targets, version } from './env.ts';
 
-const root = path.resolve(import.meta.dirname, '..');
-const readJson = (file: string) => JSON.parse(readFileSync(file, 'utf8'));
+const entry: Record<string, { asset: string; sha256: string }> = list[hugo];
+
+const pack = (from: string, to: string) =>
+  spawnSync(process.execPath, ['scripts/pack.ts', version, from, to], {
+    cwd: root,
+    encoding: 'utf8',
+  });
+
+/** The SHA-256 of each file of a folder, by name. */
+const hashes = (dir: string) =>
+  Object.fromEntries(
+    readdirSync(dir)
+      .sort()
+      .map((name) => [
+        name,
+        createHash('sha256')
+          .update(readFileSync(path.join(dir, name)))
+          .digest('hex'),
+      ]),
+  );
+
+before(() => {
+  assert.ok(entry, `versions list names Hugo ${hugo}`);
+  for (const { asset } of Object.values(entry)) {
+    assert.ok(
+      existsSync(path.join(assets, asset)),
+      `${asset} is fetched: node scripts/fetch.ts ${version} build/assets`,
+    );
+  }
+});
 
 test('versions list names four release assets per version, each with a SHA-256', () => {
-  const list = readJson(path.join(root, 'versions.json'));
   assert.notEqual(Object.keys(list).length, 0, 'list names a version');
   for (const [version, entry] of Object.entries<any>(list)) {
     assert.match(version, /^\d+\.\d+\.\d+$/, `${version} is a Hugo version`);
@@ -30,4 +68,41 @@ test('versions list names four release assets per version, each with a SHA-256',
       assert.match(sha256, /^[0-9a-f]{64}$/, `${asset} has a SHA-256`);
     }
   }
+});
+
+test('pack refuses an asset with one byte changed, and packs nothing', () => {
+  const changed = path.join(build, 'assets-changed');
+  const output = path.join(build, 'dist-changed');
+  rmSync(changed, { recursive: true, force: true });
+  rmSync(output, { recursive: true, force: true });
+  mkdirSync(changed, { recursive: true });
+  for (const { asset } of Object.values(entry)) {
+    copyFileSync(
+      path.join(assets, asset),
+      path.join(changed, asset),
+      constants.COPYFILE_FICLONE,
+    );
+  }
+  const { asset } = entry['linux-arm64'];
+  const bytes = readFileSync(path.join(changed, asset));
+  bytes[bytes.length >> 1] ^= 1;
+  writeFileSync(path.join(changed, asset), bytes);
+
+  const run = pack(changed, output);
+  assert.equal(run.status, 1, 'pack exits with 1');
+  assert.ok(run.stderr.includes(`${asset} has the SHA-256`), 'asset is named');
+  assert.equal(existsSync(output), false, 'output folder is not made');
+});
+
+test('two packs of one version give the same five tarballs', () => {
+  const outputs = [1, 2].map((n) => path.join(build, `dist-${n}`));
+  for (const output of outputs) {
+    rmSync(output, { recursive: true, force: true });
+    const run = pack(assets, output);
+    if (run.status !== 0) console.error(run.stderr);
+    assert.equal(run.status, 0, 'pack exits with 0');
+  }
+  const [first, second] = outputs.map(hashes);
+  assert.equal(Object.keys(first).length, 5, 'pack writes five tarballs');
+  assert.deepEqual(second, first, 'second pack has the hashes of the first');
 });

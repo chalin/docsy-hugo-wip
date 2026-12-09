@@ -70,19 +70,24 @@ way][install].
 
 ## Development
 
-This repo holds the launcher (`bin/hugo.mjs`) and the script that packs the set
-(`scripts/pack.ts`). Hugo's binaries are added at packing time and are never
-committed.
+This repo holds the launcher (`bin/hugo.mjs`), the list of the Hugo versions to
+publish (`versions.json`), and the scripts that fetch a version's release assets
+and pack the set from them (`scripts/`). Hugo's binaries are never committed.
+
+`versions.json` names the release assets of each version, with their SHA-256. An
+asset that does not match is neither kept nor packed.
 
 ```sh
+node scripts/fetch.ts VERSION build/assets
 npm test
 ```
 
-The checks pack the Hugo that [hvm][] has cached on a Mac, install it in a
-scratch consumer from the tarballs, and run it. Nothing is downloaded or
-published.
+_`VERSION`_ is a Hugo version of the list. The first command downloads its four
+release assets, about 100 MB. The checks then pack the set from them, install it
+in a scratch consumer from the tarballs, and run it. They pack on macOS only,
+read nothing from the network, and publish nothing. They check the last version
+of the list, unless `HUGO_VERSION` names another.
 
 [Docsy]: https://www.docsy.dev
 [Hugo]: https://gohugo.io
-[hvm]: https://github.com/jmooring/hvm
 [install]: https://gohugo.io/installation/
